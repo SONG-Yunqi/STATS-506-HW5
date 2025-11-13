@@ -1,0 +1,384 @@
+---
+title: "STATS 506 HW5"
+format:
+  html:
+    self-contained: true
+editor: visual
+---
+
+## Github Link
+
+<https://github.com/SONG-Yunqi/STATS-506-HW5>
+
+## Question 1
+
+### (a)
+
+```{r}
+# set the class
+setClass(
+  "waldCI",
+  slots = c(
+    lb    = "numeric",  
+    ub    = "numeric",
+    mean  = "numeric",   
+    sterr = "numeric",  
+    level = "numeric"
+  )
+)
+
+# construct the custom constructor
+create_waldCI = function(lb=NA_real_,ub=NA_real_,mean=NA_real_,sterr=NA_real_,level){
+  if (!is.na(mean) & !is.na(sterr) & is.na(lb) & is.na(ub)) {
+    z = qnorm(1-(1-level)/2)
+    lb = mean-z*sterr
+    ub = mean+z*sterr
+  } else if (!is.na(lb) & !is.na(ub) & is.na(mean) & is.na(sterr)) {
+    mean = (lb+ub)/2
+    z = qnorm(1-(1-level)/2)
+    sterr = (ub-lb)/(2*z)
+  } else {
+    stop("Provide either (mean, sterr) or (lb, ub)")
+  }
+  
+  return(new('waldCI',mean=mean,sterr=sterr,lb=lb,ub=ub,level=level))
+}
+
+# set the validator
+setValidity("waldCI", function(object){
+  if (object@level<=0 | object@level>=1){
+    stop(paste("level should be greater than 0 and less than 1"))
+  }
+  if (!is.na(object@lb) & !is.na(object@ub) & object@lb>=object@ub){
+    stop("lower bound should be less than upper bound")
+  }
+  if (is.infinite(object@lb) | is.infinite(object@ub)){
+    stop("lb and ub should be finite")
+  }
+  if (!is.na(object@sterr) & object@sterr<=0){
+    stop("sterr should be positive")
+  }
+  
+  return(TRUE)
+})
+
+# a show method
+setMethod("show", "waldCI",
+  function(object) {
+    cat("waldCI\n")
+    if (is.na(object@lb) & is.na(object@ub)){
+      cat("mean: ",object@mean,"\n")
+      cat("standard error: ",object@sterr,"\n")
+      cat("level: ",object@level)
+    } else {
+      cat("CI: (",object@lb,",",object@ub,")\n")
+      cat("level: ",object@level)
+    }
+    cat("\n")
+    return(invisible(object))
+  }
+)
+
+```
+
+```{r}
+# create accessors and setters
+setGeneric("lb", function(object) standardGeneric("lb"))
+setMethod("lb", "waldCI", function(object) object@lb)
+
+setGeneric("lb<-", function(object, value) standardGeneric("lb<-"))
+setMethod("lb<-", "waldCI", function(object, value) {
+  object@lb <- value
+  validObject(object)
+  object
+})
+
+setGeneric("ub", function(object) standardGeneric("ub"))
+setMethod("ub", "waldCI", function(object) object@ub)
+
+setGeneric("ub<-", function(object, value) standardGeneric("ub<-"))
+setMethod("ub<-", "waldCI", function(object, value) {
+  object@ub <- value
+  validObject(object)
+  object
+})
+
+setGeneric("mean", function(object) standardGeneric("mean"))
+setMethod("mean", "waldCI", function(object) object@mean)
+
+setGeneric("mean<-", function(object, value) standardGeneric("mean<-"))
+setMethod("mean<-", "waldCI", function(object, value) {
+  object@mean <- value
+  validObject(object)
+  object
+})
+
+setGeneric("sterr", function(object) standardGeneric("sterr"))
+setMethod("sterr", "waldCI", function(object) object@sterr)
+
+setGeneric("sterr<-", function(object, value) standardGeneric("sterr<-"))
+setMethod("sterr<-", "waldCI", function(object, value) {
+  object@sterr <- value
+  validObject(object)
+  object
+})
+
+setGeneric("level", function(object) standardGeneric("level"))
+setMethod("level", "waldCI", function(object) object@level)
+
+setGeneric("level<-", function(object, value) standardGeneric("level<-"))
+setMethod("level<-", "waldCI", function(object, value) {
+  object@level <- value
+  validObject(object)
+  object
+})
+
+```
+
+```{r}
+# the contains method
+setGeneric("contains", function(object, value) standardGeneric("contains"))
+setMethod(
+  "contains",
+  signature(object = "waldCI"),
+  function(object, value) {
+    if (is.na(object@lb) | is.na(object@ub)){
+      stop("lb and ub should get value")
+    }
+    return(value>object@lb & value<object@ub)
+  }
+)
+
+# the overlap method
+setGeneric("overlap", function(ci1, ci2) standardGeneric("overlap"))
+setMethod("overlap", signature(ci1 = "waldCI", ci2 = "waldCI"), function(ci1, ci2) {
+  if (is.na(ci1@lb) | is.na(ci1@ub) | is.na(ci2@lb) | is.na(ci2@ub)){
+      stop("lb and ub should get value")
+  }
+  return(!( (ci1@ub<=ci2@lb) | (ci2@ub<=ci1@lb) ))
+})
+
+# the transformCI method
+setGeneric("transformCI", function(ci, f) standardGeneric("transformCI"))
+setMethod("transformCI", signature(ci = "waldCI", f = "function"), function(ci, f) {
+  # is f monotonic?
+  x = 1:10
+  y = sapply(x,f)
+  if (!((all(diff(y)>0) | all(diff(y)<0)))) {
+    warning("only monotonic function makes sense")
+  }
+  
+  if (is.na(ci@lb) | is.na(ci@ub)){
+      stop("lb and ub should get value")
+  }
+  a = f(ci@lb)
+  b = f(ci@ub)
+  if (a<b){
+    return(create_waldCI(lb=a,ub=b,level=ci@level))
+  } else {
+    return(create_waldCI(lb=b,ub=a,level=ci@level))
+  }
+})
+
+# the as.numeric method
+setGeneric("as.numeric")
+setMethod("as.numeric", signature(x = "waldCI"), function(x) c(x@lb, x@ub))
+```
+
+### (b)
+
+```{r}
+ci1 = create_waldCI(lb=17.2,ub=24.7,level=0.95)
+ci2 = create_waldCI(mean=13,sterr=2.5,level=0.99)
+ci3 = create_waldCI(lb=27.43,ub=39.22,level=0.75)
+```
+
+```{r}
+ci1
+ci2
+ci3
+as.numeric(ci1)
+as.numeric(ci2)
+as.numeric(ci3)
+lb(ci2)
+ub(ci2)
+mean(ci1)
+sterr(ci3)
+level(ci2)
+lb(ci2) <- 10.5
+mean(ci3) <- 34
+level(ci3) <- .8
+contains(ci1, 17)
+contains(ci3, 44)
+overlap(ci1, ci2)
+eci1 <- transformCI(ci1, sqrt)
+eci1
+mean(transformCI(ci2, log))
+```
+
+### (c)
+
+```{r}
+a = create_waldCI(mean=5, sterr=1, level=0.99)
+
+# negative standard error
+try({sterr(a) = -1})
+
+# lower bound > upper bound
+try(create_waldCI(lb = 10, ub = 5, level=0.99))
+
+# infinite bounds
+try(create_waldCI(lb = -Inf, ub = Inf, level=0.99))
+
+# invalid setter use
+try({ lb(a) = 100; ub(a) = 10 })
+```
+
+## Question 2
+
+### (a)
+
+```{r}
+covid = read.table("us-states.txt", header = TRUE, 
+                     sep = ",",quote = "",fill = TRUE)
+covid$date = as.Date(covid$date)
+head(covid)
+```
+
+We get the daily total case numbers in the US and plot a time series line chart.
+
+```{r}
+library(tidyverse)
+library(plotly)
+```
+
+```{r}
+daily_total_case = covid %>%
+  group_by(date) %>%
+  summarise(total_case = sum(cases))
+
+p1 = plot_ly(
+  data = daily_total_case,
+  x = ~date,
+  y = ~total_case,
+  type = 'scatter',
+  mode = 'lines',
+  line = list(color = 'steelblue', width = 2),
+  hovertemplate = 'Date: %{x}<br>Total cases: %{y:,}'
+) %>%
+  layout(
+    title = "Daily Total Case Number",
+    xaxis = list(title = "Date"),
+    yaxis = list(title = "Total Cases"),
+    hovermode = "x unified"
+)
+
+p1
+```
+
+We can see there were 4 minor spikes (around 2021-01, around 2021-09, around 2022-07, around 2023-01). There was one major spike, which was at 2022-01.
+
+### (b)
+
+We first find the states with the highest and lowest overall rate per population.
+
+```{r}
+overall_rates = covid %>%
+  group_by(state) %>%
+  summarise(overall_case_rate = sum(cases_avg_per_100k)) %>%
+  ungroup()
+
+p2 = plot_ly(
+  data = overall_rates,
+  x = ~reorder(state, overall_case_rate),
+  y = ~overall_case_rate,
+  type = 'bar',
+  marker = list(color = 'skyblue')
+) %>%
+  layout(
+    title = "Overall Case Rate by State (per 100k)",
+    xaxis = list(title = "State", tickangle = 60,tickfont = list(size = 10),
+      automargin = TRUE),
+    yaxis = list(title = "Sum of cases_avg_per_100k")
+)
+
+p2
+```
+
+We see the state with the highest rate per population is Rhode Island, the state with the lowest is Maine. Next, we plot the time series of daily case rate per population of these two states.
+
+```{r}
+t1 = covid %>%
+  select(date, state, cases_avg_per_100k) %>%
+  filter(state %in% c('Rhode Island', 'Maine'))
+
+p3 = plot_ly(t1, x = ~date, y = ~cases_avg_per_100k, color = ~state,
+             type = 'scatter', mode = 'lines', line = list(width = 2)) %>%
+  layout(
+    title = "Daily Case per 100k Population: Rhode Island vs Maine",
+    xaxis = list(title = "Date"),
+    yaxis = list(title = "Cases per 100k"),
+    hovermode = "x unified"
+)
+
+p3
+```
+
+The difference between these two states is that during the spikes, the state with the highest rate had a much higher rate than the state with the lowest, especially at the beginning of 2022, which was the major spike.
+
+### (c)
+
+To find the first five states, we first narrow our date range to some early time, say before 2021-01-01. Then plot the time series of daily average of state average case per population.
+
+```{r}
+rm(mean)
+
+avg_cases_avg_per_pop = covid %>%
+  group_by(date) %>%
+  summarise(rate = mean(cases_avg_per_100k))
+
+p4 = plot_ly(
+  data = avg_cases_avg_per_pop %>% filter(date < as.Date("2021-01-01")),
+  x = ~date, y = ~rate,
+  type = 'scatter', mode = 'lines',
+  line = list(width = 2, color = 'darkorange')
+) %>%
+  layout(
+    title = "Daily Average of State Average Case per 100k (Before 2021)",
+    xaxis = list(title = "Date"),
+    yaxis = list(title = "Average Cases per 100k"),
+    hovermode = "x unified"
+)
+
+p4
+```
+
+We see around Oct 2020, the daily average of state average case per population started to increase rapidly to a spike. And the average of state average case per population was around 20. As a result, I think the first five states were the first five to reach a daily average case per population greater than 20.
+
+```{r}
+first_over_20 = covid %>%
+  filter(!is.na(cases_avg_per_100k)) %>%
+  group_by(state) %>%
+  summarise(first_date_over20 = min(date[cases_avg_per_100k > 20], na.rm = TRUE),
+            .groups = "drop") %>%
+  arrange(first_date_over20)
+
+p5 = plot_ly(
+  data = first_over_20,
+  x = ~first_date_over20,
+  y = ~reorder(state, first_date_over20),
+  type = 'bar',
+  orientation = 'h',
+  marker = list(color = 'teal'),
+  hovertemplate = "State: %{y}<br>First >20 date: %{x}"
+) %>%
+  layout(
+    title = "First Date Each State Exceeded 20 Cases per 100k",
+    xaxis = list(title = "Date"),
+    yaxis = list(title = "State",tickfont = list(size = 6))
+)
+
+p5
+```
+
+So the first five are New York, New Jersey, Massachusetts, Connecticut and Guam.
